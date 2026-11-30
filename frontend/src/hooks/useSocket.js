@@ -36,6 +36,10 @@ export function useSocket() {
           window.dispatchEvent(new CustomEvent('app_notification', { detail: data }));
         });
 
+        socketInstance.on('branches_updated', () => {
+          window.dispatchEvent(new CustomEvent('branches_updated'));
+        });
+
         setSocket(socketInstance);
       });
     }

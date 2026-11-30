@@ -63,6 +63,13 @@ import {
   deleteDeliveryChargeRule,
   toggleDeliveryChargeRule,
 } from '../controllers/deliveryChargeController.js';
+import {
+  getAllBranchesAdmin,
+  createBranch,
+  updateBranch,
+  toggleBranchStatus,
+  deleteBranch,
+} from '../controllers/branchController.js';
 
 import { validateGlobalSettings, validateOutsideValleyFee } from '../middleware/pricingValidation.js';
 
@@ -150,6 +157,13 @@ router.post('/delivery-charges', roleGuard('admin'), createDeliveryChargeRule);
 router.put('/delivery-charges/:id', roleGuard('admin'), updateDeliveryChargeRule);
 router.delete('/delivery-charges/:id', roleGuard('admin'), deleteDeliveryChargeRule);
 router.patch('/delivery-charges/:id/toggle', roleGuard('admin'), toggleDeliveryChargeRule);
+
+// --- Branch Directory (Admin only) ---
+router.get('/branches', roleGuard('admin'), getAllBranchesAdmin);
+router.post('/branches', roleGuard('admin'), createBranch);
+router.put('/branches/:id', roleGuard('admin'), updateBranch);
+router.patch('/branches/:id/toggle', roleGuard('admin'), toggleBranchStatus);
+router.delete('/branches/:id', roleGuard('admin'), deleteBranch);
 
 // User management (Admin full access; Dispatchers can read user lists for vendor/rider selections)
 router.get('/users', roleGuard('admin', 'dispatcher'), getAllUsers);

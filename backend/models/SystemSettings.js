@@ -10,6 +10,10 @@ const systemSettingsSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    branchesSeeded: {
+      type: Boolean,
+      default: false,
+    },
     updatedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

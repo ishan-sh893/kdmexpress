@@ -93,10 +93,136 @@ export const getMyDeliveries = async (req, res) => {
   }
 };
 
+const RIDER_SUBMITTED_ACTIONS = ['deliver', 'postpone', 'cancel', 'return', 'exchange'];
+
+/**
+ * Applies a rider action to a package document in memory (does not save).
+ * Returns { ok: true } or { ok: false, message } when the action is not allowed.
+ */
+const applyRiderAction = (pkg, { action, comment, cashCollected, newDate }, user) => {
+  const ts = nowStr();
+  const prevStatus = pkg.status;
+
+  const ACTION_TO_STATUS = {
+    deliver: 'Delivered',
+    postpone: 'Postponed',
+    cancel: 'Cancelled',
+    return: 'Returned',
+    exchange: 'Exchanged',
+    pickup_complete: 'Picked Up'
+  };
+
+  const targetStatus = ACTION_TO_STATUS[action];
+  if (!targetStatus) {
+    return { ok: false, message: 'Invalid action.' };
+  }
+
+  const transition = canTransition(pkg.status, targetStatus, user.role);
+  if (!transition.allowed) {
+    return { ok: false, message: transition.reason };
+  }
+
+  if (comment && comment.trim()) {
+    if (!Array.isArray(pkg.comments)) pkg.comments = [];
+    pkg.comments.push({
+      text: comment.trim(),
+      user: user.name || 'Rider',
+      role: 'Rider',
+      createdAt: new Date()
+    });
+  }
+
+  switch (action) {
+    case 'deliver':
+      pkg.status = 'Delivered';
+      pkg.cashReconciled = false;
+      pkg.riderSubmission = {
+        status: 'Delivered',
+        amount: cashCollected !== undefined ? Number(cashCollected) : pkg.amount,
+        comments: comment || '',
+        submittedAt: new Date()
+      };
+      appendTimelineEvent(pkg, {
+        time: ts,
+        status: 'Delivered',
+        message: `Delivery completed. Collected Rs. ${cashCollected || pkg.amount} COD.`,
+        user: user.name,
+        type: 'RIDER_SUBMITTED',
+        changes: [
+          { field: 'status', before: prevStatus, after: 'Delivered' }
+        ]
+      });
+      break;
+
+    case 'postpone':
+      pkg.status = 'Postponed';
+      pkg.riderSubmission = {
+        status: 'Postponed',
+        amount: pkg.amount,
+        comments: comment || '',
+        newDate: newDate ? new Date(newDate) : null,
+        submittedAt: new Date()
+      };
+      appendTimelineEvent(pkg, {
+        time: ts,
+        status: 'Postponed',
+        message: `Delivery postponed. Reason: ${comment || 'No reason provided'}. New date: ${newDate || 'TBD'}.`,
+        user: user.name,
+        type: 'RIDER_SUBMITTED',
+        changes: [
+          { field: 'status', before: prevStatus, after: 'Postponed' }
+        ]
+      });
+      break;
+
+    case 'cancel':
+      pkg.status = 'Cancelled';
+      appendTimelineEvent(pkg, {
+        time: ts,
+        status: 'Cancelled',
+        message: `Delivery failed: ${comment || 'No reason provided'}`,
+        user: user.name,
+      });
+      break;
+
+    case 'return':
+      pkg.status = 'Returned';
+      appendTimelineEvent(pkg, {
+        time: ts,
+        status: 'Returned',
+        message: `Package marked for return. Reason: ${comment || 'No reason provided'}`,
+        user: user.name,
+      });
+      break;
+
+    case 'exchange':
+      pkg.status = 'Exchanged';
+      appendTimelineEvent(pkg, {
+        time: ts,
+        status: 'Exchanged',
+        message: `Package marked for exchange. Reason: ${comment || 'No reason provided'}`,
+        user: user.name,
+      });
+      break;
+
+    case 'pickup_complete':
+      pkg.status = 'Picked Up';
+      appendTimelineEvent(pkg, {
+        time: ts,
+        status: 'Picked Up',
+        message: `Rider ${user.name} picked up package from vendor`,
+        user: user.name,
+      });
+      break;
+  }
+
+  return { ok: true };
+};
+
 // PUT /api/rider/update-status
 export const updateDeliveryStatus = async (req, res) => {
   try {
-    const { packageId, action, comment, cashCollected, newDate } = req.body;
+    const { packageId, action, comment } = req.body;
     const riderId = new mongoose.Types.ObjectId(req.user._id);
 
     const pkg = await Package.findOne({ _id: packageId, riderId });
@@ -107,130 +233,72 @@ export const updateDeliveryStatus = async (req, res) => {
       });
     }
 
-    const ts = nowStr();
-    const prevStatus = pkg.status;
-
-    const ACTION_TO_STATUS = {
-      deliver: 'Delivered',
-      postpone: 'Postponed',
-      cancel: 'Cancelled',
-      return: 'Returned',
-      exchange: 'Exchanged',
-      pickup_complete: 'Picked Up'
-    };
-
-    const targetStatus = ACTION_TO_STATUS[action];
-    if (!targetStatus) {
-      return res.status(400).json({ success: false, message: 'Invalid action.' });
-    }
-
-    const transition = canTransition(pkg.status, targetStatus, req.user.role);
-    if (!transition.allowed) {
-      return res.status(400).json({ success: false, message: transition.reason });
-    }
-
-    if (comment && comment.trim()) {
-      if (!Array.isArray(pkg.comments)) pkg.comments = [];
-      pkg.comments.push({
-        text: comment.trim(),
-        user: req.user.name || 'Rider',
-        role: 'Rider',
-        createdAt: new Date()
-      });
-    }
-
-    switch (action) {
-      case 'deliver':
-        pkg.status = 'Delivered';
-        pkg.cashReconciled = false;
-        pkg.riderSubmission = {
-          status: 'Delivered',
-          amount: cashCollected !== undefined ? Number(cashCollected) : pkg.amount,
-          comments: comment || '',
-          submittedAt: new Date()
-        };
-        appendTimelineEvent(pkg, {
-          time: ts,
-          status: 'Delivered',
-          message: `Delivery completed. Collected Rs. ${cashCollected || pkg.amount} COD.`,
-          user: req.user.name,
-          type: 'RIDER_SUBMITTED',
-          changes: [
-            { field: 'status', before: prevStatus, after: 'Delivered' }
-          ]
-        });
-        break;
-
-      case 'postpone':
-        pkg.status = 'Postponed';
-        pkg.riderSubmission = {
-          status: 'Postponed',
-          amount: pkg.amount,
-          comments: comment || '',
-          newDate: newDate ? new Date(newDate) : null,
-          submittedAt: new Date()
-        };
-        appendTimelineEvent(pkg, {
-          time: ts,
-          status: 'Postponed',
-          message: `Delivery postponed. Reason: ${comment || 'No reason provided'}. New date: ${newDate || 'TBD'}.`,
-          user: req.user.name,
-          type: 'RIDER_SUBMITTED',
-          changes: [
-            { field: 'status', before: prevStatus, after: 'Postponed' }
-          ]
-        });
-        break;
-
-      case 'cancel':
-        pkg.status = 'Cancelled';
-        appendTimelineEvent(pkg, {
-          time: ts,
-          status: 'Cancelled',
-          message: `Delivery failed: ${comment || 'No reason provided'}`,
-          user: req.user.name,
-        });
-        break;
-
-      case 'return':
-        pkg.status = 'Returned';
-        appendTimelineEvent(pkg, {
-          time: ts,
-          status: 'Returned',
-          message: `Package marked for return. Reason: ${comment || 'No reason provided'}`,
-          user: req.user.name,
-        });
-        break;
-
-      case 'exchange':
-        pkg.status = 'Exchanged';
-        appendTimelineEvent(pkg, {
-          time: ts,
-          status: 'Exchanged',
-          message: `Package marked for exchange. Reason: ${comment || 'No reason provided'}`,
-          user: req.user.name,
-        });
-        break;
-
-      case 'pickup_complete':
-        pkg.status = 'Picked Up';
-        appendTimelineEvent(pkg, {
-          time: ts,
-          status: 'Picked Up',
-          message: `Rider ${req.user.name} picked up package from vendor`,
-          user: req.user.name,
-        });
-        break;
+    const result = applyRiderAction(pkg, req.body, req.user);
+    if (!result.ok) {
+      return res.status(400).json({ success: false, message: result.message });
     }
 
     await pkg.save();
 
     // Emit event on Event Bus for verification / status alerts
-    if (['deliver', 'postpone', 'cancel', 'return', 'exchange'].includes(action)) {
+    if (RIDER_SUBMITTED_ACTIONS.includes(action)) {
       eventBus.emit('package.rider_submitted', { pkg, reqUser: req.user, io: req.io, action, comment });
     }
 
     res.json({ success: true, data: pkg });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+const MAX_BULK_DELIVER = 200;
+
+// PUT /api/rider/bulk-deliver
+// Marks several of the rider's packages as Delivered in one request, collecting
+// each package's full COD amount. Replaces one update-status call per package.
+export const bulkDeliver = async (req, res) => {
+  try {
+    const { packageIds } = req.body;
+    if (!Array.isArray(packageIds) || packageIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'No packages selected.' });
+    }
+    if (packageIds.length > MAX_BULK_DELIVER) {
+      return res.status(400).json({ success: false, message: `You can mark at most ${MAX_BULK_DELIVER} packages at once.` });
+    }
+    if (!packageIds.every((id) => mongoose.Types.ObjectId.isValid(id))) {
+      return res.status(400).json({ success: false, message: 'Invalid package id.' });
+    }
+
+    const riderId = new mongoose.Types.ObjectId(req.user._id);
+    const packages = await Package.find({ _id: { $in: packageIds }, riderId });
+    const foundIds = new Set(packages.map((p) => p._id.toString()));
+
+    const updated = [];
+    const failed = packageIds
+      .filter((id) => !foundIds.has(String(id)))
+      .map((id) => ({ packageId: id, message: 'Package not found or not assigned to you.' }));
+
+    for (const pkg of packages) {
+      const result = applyRiderAction(
+        pkg,
+        { action: 'deliver', cashCollected: pkg.amount, comment: 'Bulk delivered' },
+        req.user
+      );
+      if (!result.ok) {
+        failed.push({ packageId: pkg._id, trackingCode: pkg.trackingCode, message: result.message });
+        continue;
+      }
+      try {
+        await pkg.save();
+      } catch (err) {
+        failed.push({ packageId: pkg._id, trackingCode: pkg.trackingCode, message: err.message });
+        continue;
+      }
+      updated.push(pkg.trackingCode);
+      eventBus.emit('package.rider_submitted', { pkg, reqUser: req.user, io: req.io, action: 'deliver', comment: 'Bulk delivered' });
+    }
+
+    res.json({ success: true, data: { count: updated.length, trackingCodes: updated, failed } });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

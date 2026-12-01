@@ -40,6 +40,28 @@ export const getAccessToken = (role) => {
   return tokenStore[role];
 };
 
+/**
+ * Exchanges the refresh cookie for a new access token for `role` and stores it.
+ * Concurrent callers (API interceptor, socket reconnect) share one request.
+ */
+export const refreshAccessToken = (role) => {
+  if (!refreshPromises[role]) {
+    refreshPromises[role] = axios.post(
+      `${import.meta.env.VITE_API_URL || '/api'}/auth/refresh`,
+      { role },
+      { withCredentials: true }
+    ).then(res => {
+      delete refreshPromises[role];
+      setAccessToken(role, res.data.token);
+      return res.data.token;
+    }).catch(err => {
+      delete refreshPromises[role];
+      throw err;
+    });
+  }
+  return refreshPromises[role];
+};
+
 const getActiveRole = () => {
   const path = window.location.pathname;
   if (path.startsWith('/admin')) return 'admin';
@@ -91,24 +113,9 @@ api.interceptors.response.use(
       originalRequest._retry = true;
       const activeRole = getActiveRole();
 
-      if (!refreshPromises[activeRole]) {
-        refreshPromises[activeRole] = axios.post(
-          `${import.meta.env.VITE_API_URL || '/api'}/auth/refresh`,
-          { role: activeRole },
-          { withCredentials: true }
-        ).then(res => {
-          delete refreshPromises[activeRole];
-          return res.data;
-        }).catch(err => {
-          delete refreshPromises[activeRole];
-          throw err;
-        });
-      }
-
       try {
-        const data = await refreshPromises[activeRole];
-        setAccessToken(activeRole, data.token);
-        originalRequest.headers.Authorization = `Bearer ${data.token}`;
+        const newToken = await refreshAccessToken(activeRole);
+        originalRequest.headers.Authorization = `Bearer ${newToken}`;
         return api(originalRequest);
       } catch (err) {
         setAccessToken(activeRole, null);

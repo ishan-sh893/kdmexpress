@@ -3,7 +3,7 @@ import { Routes, Route, useLocation, useNavigate, Navigate } from 'react-router-
 import AppShell from '../../layouts/AppShell';
 import api from '../../api/axios';
 import { 
-  LayoutDashboard, Wallet, Users, Settings2, BarChart3, Package
+  LayoutDashboard, Wallet, Users, Settings2, BarChart3, Package, Map
 } from 'lucide-react';
 
 const AnalyticsDashboard = lazy(() => import('./sections/AnalyticsDashboard'));
@@ -11,6 +11,7 @@ const PackageManagement = lazy(() => import('./sections/PackageManagement'));
 const SettlementPanel = lazy(() => import('./sections/SettlementPanel'));
 const UserManagement = lazy(() => import('./sections/UserManagement'));
 const PricingEngine = lazy(() => import('./PricingEngine'));
+const BranchManagement = lazy(() => import('./sections/BranchManagement'));
 const CodReconciliation = lazy(() => import('./sections/CodReconciliation'));
 const FinancialAnalytics = lazy(() => import('./sections/FinancialAnalytics'));
 
@@ -27,6 +28,7 @@ const navLinks = [
   { name: 'Settlements', path: '/admin/settlements', icon: <Wallet className="w-5 h-5" /> },
   { name: 'Manage Users', path: '/admin/users', icon: <Users className="w-5 h-5" /> },
   { name: 'Pricing Engine', path: '/admin/pricing-engine', icon: <Settings2 className="w-5 h-5" /> },
+  { name: 'Branch Directory', path: '/admin/branches', icon: <Map className="w-5 h-5" /> },
   { name: 'COD Handovers', path: '/admin/handovers', icon: <Wallet className="w-5 h-5" /> },
   { name: 'Reports', path: '/admin/reports', icon: <BarChart3 className="w-5 h-5" /> }
 ];
@@ -37,6 +39,7 @@ const titleMap = {
   '/admin/settlements': 'Vendor Settlements',
   '/admin/users': 'User Management',
   '/admin/pricing-engine': 'Pricing Engine',
+  '/admin/branches': 'Branch Directory',
   '/admin/handovers': 'COD Handovers Verification',
   '/admin/reports': 'Reports & Analytics',
 };
@@ -130,6 +133,7 @@ const AdminDashboard = () => {
           <Route path="/users" element={<UserManagement />} />
           <Route path="/pricing-engine" element={<PricingEngine />} />
           <Route path="/pricing" element={<PricingEngine />} />
+          <Route path="/branches" element={<BranchManagement />} />
           <Route path="/handovers" element={<CodReconciliation />} />
           <Route path="/reports" element={<FinancialAnalytics />} />
         </Routes>

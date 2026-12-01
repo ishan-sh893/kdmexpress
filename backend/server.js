@@ -203,6 +203,10 @@ if (process.env.NODE_ENV !== 'test') {
       const { seedExcelPricing } = await import('./services/excelPricingSeeder.js');
       await seedExcelPricing(true);
 
+      // One-time seed for default Branch Directory entries
+      const { seedDefaultBranches } = await import('./services/branchSeeder.js');
+      await seedDefaultBranches();
+
       // Initialize daily email backup scheduler
       const { scheduleDailyEmailBackup } = await import('./services/dailyReportService.js');
       scheduleDailyEmailBackup();

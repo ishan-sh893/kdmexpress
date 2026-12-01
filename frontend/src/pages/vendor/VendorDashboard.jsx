@@ -1815,26 +1815,65 @@ const VendorProducts = () => {
 };
 
 // ─── Branch Directory ─────────────────────────────────────────────────────
-const BRANCHES = [
-  { id: 1, name: 'Bhalubang Branch', arrivalTime: '10:00 AM – 2:00 PM', district: 'Dang', province: 'Lumbini', baseCharge: 80, deliveryCharge: 100, area: 'Ghorahi, Tulsipur, Lamahi, Deukhuri', contacts: [{ phone: '9857041234', label: 'Main' }, { phone: '9857045678', label: 'Backup' }] },
-  { id: 2, name: 'Pakhribas Dhankuta Branch', arrivalTime: '12:00 PM – 4:00 PM', district: 'Dhankuta', province: 'Koshi', baseCharge: 100, deliveryCharge: 130, area: 'Dhankuta Bazaar, Pakhribas, Chaubise, Hile', contacts: [{ phone: '9852067890', label: 'Main' }] },
-  { id: 3, name: 'Haldibari Jhapa Branch', arrivalTime: '9:00 AM – 1:00 PM', district: 'Jhapa', province: 'Koshi', baseCharge: 70, deliveryCharge: 90, area: 'Birtamod, Bhadrapur, Arjundhara, Shivasataxi', contacts: [{ phone: '9842011223', label: 'Main' }, { phone: '9842099001', label: 'Alternate' }] },
-  { id: 4, name: 'Bauniya Branch', arrivalTime: '11:00 AM – 3:00 PM', district: 'Kailali', province: 'Sudurpaschim', baseCharge: 120, deliveryCharge: 150, area: 'Dhangadhi, Tikapur, Bhajani, Gauriganga', contacts: [{ phone: '9868031415', label: 'Main' }] },
-  { id: 5, name: 'Bhurigaon Bardiya Branch', arrivalTime: '1:00 PM – 5:00 PM', district: 'Bardiya', province: 'Lumbini', baseCharge: 90, deliveryCharge: 120, area: 'Gulariya, Rajapur, Madhuban, Banbaasa', contacts: [{ phone: '9857016162', label: 'Main' }, { phone: '9857016163', label: 'Office' }] },
-  { id: 6, name: 'Pokhara Lakeside Branch', arrivalTime: '8:00 AM – 12:00 PM', district: 'Kaski', province: 'Gandaki', baseCharge: 75, deliveryCharge: 95, area: 'Lakeside, Newroad, Mahendrapul, Prithvichowk', contacts: [{ phone: '9856023456', label: 'Main' }] },
-  { id: 7, name: 'Hetauda Branch', arrivalTime: '10:30 AM – 2:30 PM', district: 'Makwanpur', province: 'Bagmati', baseCharge: 65, deliveryCharge: 85, area: 'Hetauda Bazaar, Churiyamai, Bhimphedi, Lothar', contacts: [{ phone: '9855045678', label: 'Main' }, { phone: '9845001234', label: 'Backup' }] },
-];
-
 const BranchDirectory = () => {
+  const [branches, setBranches] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState({});
 
+  const requestBranches = () => api.get('/vendor/branches', { bypassCache: true });
+
+  const handleRetry = () => {
+    setLoading(true);
+    setError('');
+    requestBranches()
+      .then((res) => {
+        setBranches(res.data.data || []);
+        setError('');
+      })
+      .catch((err) => {
+        setError(err.message || 'Failed to load branch directory');
+      })
+      .finally(() => {
+        setLoading(false);
+      });
+  };
+
+  useEffect(() => {
+    let active = true;
+    const syncBranches = () => {
+      requestBranches()
+        .then((res) => {
+          if (active) {
+            setBranches(res.data.data || []);
+            setError('');
+          }
+        })
+        .catch((err) => {
+          if (active) setError(err.message || 'Failed to load branch directory');
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    };
+    syncBranches();
+    window.addEventListener('branches_updated', syncBranches);
+    return () => {
+      active = false;
+      window.removeEventListener('branches_updated', syncBranches);
+    };
+  }, []);
+
   const toggle = (id) => setExpanded(prev => ({ ...prev, [id]: !prev[id] }));
 
-  const filtered = BRANCHES.filter(b =>
-    b.name.toLowerCase().includes(search.toLowerCase()) ||
-    b.district.toLowerCase().includes(search.toLowerCase()) ||
-    b.province.toLowerCase().includes(search.toLowerCase())
+  const q = search.trim().toLowerCase();
+  const filtered = branches.filter(b =>
+    !q ||
+    (b.name || '').toLowerCase().includes(q) ||
+    (b.district || '').toLowerCase().includes(q) ||
+    (b.province || '').toLowerCase().includes(q) ||
+    (b.area || '').toLowerCase().includes(q)
   );
 
   return (
@@ -1871,96 +1910,118 @@ const BranchDirectory = () => {
         </div>
 
         {/* Rows */}
-        <div className="divide-y divide-slate-100 bg-white">
-          {filtered.length === 0 ? (
-            <div className="p-12 text-center text-slate-500 font-medium">
-              No branches match your search.
-            </div>
-          ) : filtered.map((branch) => (
-            <div key={branch.id}>
-              {/* Main Row */}
-              <div
-                onClick={() => toggle(branch.id)}
-                className={`grid grid-cols-1 md:grid-cols-[40px_2fr_1fr_1fr_100px_120px_2fr] gap-4 md:gap-2 p-4 items-center cursor-pointer transition-colors ${expanded[branch.id] ? 'bg-brand-50/30' : 'hover:bg-slate-50'}`}
-              >
-                {/* Expand Arrow - Mobile */}
-                <div className="md:hidden flex items-center justify-between w-full border-b border-slate-100 pb-3 mb-2">
-                  <div className="font-bold text-slate-900">{branch.name}</div>
-                  <ChevronRight className={`w-5 h-5 text-brand-600 transition-transform ${expanded[branch.id] ? 'rotate-90' : ''}`} />
-                </div>
-
-                {/* Expand Arrow - Desktop */}
-                <div className="hidden md:flex justify-center">
-                  <ChevronRight className={`w-5 h-5 text-slate-400 transition-transform ${expanded[branch.id] ? 'rotate-90 text-brand-600' : ''}`} />
-                </div>
-
-                {/* Branch Name + Arrival */}
-                <div className="flex flex-col">
-                  <div className="hidden md:block font-bold text-slate-900 text-sm">{branch.name}</div>
-                  <div className="flex items-center gap-1 text-xs text-slate-500 font-medium mt-1">
-                    <Clock className="w-3.5 h-3.5" /> {branch.arrivalTime}
-                  </div>
-                </div>
-
-                {/* District */}
-                <div className="text-sm font-medium text-slate-700 flex items-center md:block">
-                  <span className="md:hidden text-slate-400 text-xs w-20">District:</span>
-                  {branch.district}
-                </div>
-
-                {/* Province */}
-                <div className="flex items-center md:block">
-                  <span className="md:hidden text-slate-400 text-xs w-20">Province:</span>
-                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
-                    {branch.province}
-                  </span>
-                </div>
-
-                {/* Base Charge */}
-                <div className="flex items-center md:justify-center font-bold text-slate-900">
-                  <span className="md:hidden text-slate-400 text-xs font-normal w-20">Base:</span>
-                  Rs. {branch.baseCharge}
-                </div>
-
-                {/* Delivery Charge */}
-                <div className="flex items-center md:justify-center font-bold text-emerald-600">
-                  <span className="md:hidden text-slate-400 text-xs font-normal w-20">Delivery:</span>
-                  Rs. {branch.deliveryCharge}
-                </div>
-
-                {/* Area */}
-                <div className="text-xs text-slate-500 leading-relaxed truncate" title={branch.area}>
-                  <span className="md:hidden text-slate-400 mr-2">Areas:</span>
-                  {branch.area}
-                </div>
+        {loading ? (
+          <div className="p-8 space-y-3 bg-white">
+            {[1, 2, 3, 4].map(row => (
+              <div key={row} className="h-12 bg-slate-100 rounded-lg animate-pulse" />
+            ))}
+          </div>
+        ) : error ? (
+          <div className="p-10 text-center bg-white space-y-3">
+            <p className="text-sm text-red-600 font-medium">{error}</p>
+            <button type="button" onClick={handleRetry} className="btn-secondary">
+              Retry
+            </button>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100 bg-white">
+            {filtered.length === 0 ? (
+              <div className="p-12 text-center text-slate-500 font-medium">
+                {branches.length === 0 ? 'No branches configured yet.' : 'No branches match your search.'}
               </div>
+            ) : filtered.map((branch) => {
+              const branchId = branch._id || branch.id;
+              return (
+                <div key={branchId}>
+                  {/* Main Row */}
+                  <div
+                    onClick={() => toggle(branchId)}
+                    className={`grid grid-cols-1 md:grid-cols-[40px_2fr_1fr_1fr_100px_120px_2fr] gap-4 md:gap-2 p-4 items-center cursor-pointer transition-colors ${expanded[branchId] ? 'bg-brand-50/30' : 'hover:bg-slate-50'}`}
+                  >
+                    {/* Expand Arrow - Mobile */}
+                    <div className="md:hidden flex items-center justify-between w-full border-b border-slate-100 pb-3 mb-2">
+                      <div className="font-bold text-slate-900">{branch.name}</div>
+                      <ChevronRight className={`w-5 h-5 text-brand-600 transition-transform ${expanded[branchId] ? 'rotate-90' : ''}`} />
+                    </div>
 
-              {/* Expanded Sub-Row */}
-              {expanded[branch.id] && (
-                <div className="bg-brand-50/50 p-4 md:pl-[64px] border-t border-brand-100/50 flex flex-wrap items-center gap-4 animate-fadeIn">
-                  <span className="text-xs font-bold text-brand-700 uppercase tracking-wider">Contacts:</span>
-                  <div className="flex flex-wrap gap-2">
-                    {branch.contacts.map((c, ci) => (
-                      <a
-                        key={ci}
-                        href={`tel:${c.phone}`}
-                        onClick={e => e.stopPropagation()}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-brand-200 text-brand-700 text-sm font-bold shadow-sm hover:bg-brand-50 transition-colors"
-                      >
-                        <Phone className="w-3.5 h-3.5" />
-                        {c.phone}
-                        <span className="text-xs text-brand-400 font-medium ml-1">({c.label})</span>
-                      </a>
-                    ))}
+                    {/* Expand Arrow - Desktop */}
+                    <div className="hidden md:flex justify-center">
+                      <ChevronRight className={`w-5 h-5 text-slate-400 transition-transform ${expanded[branchId] ? 'rotate-90 text-brand-600' : ''}`} />
+                    </div>
+
+                    {/* Branch Name + Arrival */}
+                    <div className="flex flex-col">
+                      <div className="hidden md:block font-bold text-slate-900 text-sm">{branch.name}</div>
+                      <div className="flex items-center gap-1 text-xs text-slate-500 font-medium mt-1">
+                        <Clock className="w-3.5 h-3.5" /> {branch.arrivalTime || '—'}
+                      </div>
+                    </div>
+
+                    {/* District */}
+                    <div className="text-sm font-medium text-slate-700 flex items-center md:block">
+                      <span className="md:hidden text-slate-400 text-xs w-20">District:</span>
+                      {branch.district}
+                    </div>
+
+                    {/* Province */}
+                    <div className="flex items-center md:block">
+                      <span className="md:hidden text-slate-400 text-xs w-20">Province:</span>
+                      <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
+                        {branch.province}
+                      </span>
+                    </div>
+
+                    {/* Base Charge */}
+                    <div className="flex items-center md:justify-center font-bold text-slate-900">
+                      <span className="md:hidden text-slate-400 text-xs font-normal w-20">Base:</span>
+                      Rs. {branch.baseCharge}
+                    </div>
+
+                    {/* Delivery Charge */}
+                    <div className="flex items-center md:justify-center font-bold text-emerald-600">
+                      <span className="md:hidden text-slate-400 text-xs font-normal w-20">Delivery:</span>
+                      Rs. {branch.deliveryCharge}
+                    </div>
+
+                    {/* Area */}
+                    <div className="text-xs text-slate-500 leading-relaxed truncate" title={branch.area}>
+                      <span className="md:hidden text-slate-400 mr-2">Areas:</span>
+                      {branch.area || '—'}
+                    </div>
                   </div>
+
+                  {/* Expanded Sub-Row */}
+                  {expanded[branchId] && (
+                    <div className="bg-brand-50/50 p-4 md:pl-[64px] border-t border-brand-100/50 flex flex-wrap items-center gap-4 animate-fadeIn">
+                      <span className="text-xs font-bold text-brand-700 uppercase tracking-wider">Contacts:</span>
+                      {branch.contacts && branch.contacts.length > 0 ? (
+                        <div className="flex flex-wrap gap-2">
+                          {branch.contacts.map((c, ci) => (
+                            <a
+                              key={ci}
+                              href={`tel:${c.phone}`}
+                              onClick={e => e.stopPropagation()}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-brand-200 text-brand-700 text-sm font-bold shadow-sm hover:bg-brand-50 transition-colors"
+                            >
+                              <Phone className="w-3.5 h-3.5" />
+                              {c.phone}
+                              <span className="text-xs text-brand-400 font-medium ml-1">({c.label || 'Main'})</span>
+                            </a>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-400 italic">No contacts available.</span>
+                      )}
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-          ))}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
-      <p className="text-right text-xs font-medium text-slate-400">Showing {filtered.length} of {BRANCHES.length} branches</p>
+      <p className="text-right text-xs font-medium text-slate-400">Showing {filtered.length} of {branches.length} branches</p>
     </div>
   );
 };

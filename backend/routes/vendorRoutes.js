@@ -24,6 +24,7 @@ import {
  } from '../controllers/vendorController.js';
 import multer from 'multer';
 import { addPackageComment } from '../controllers/packageController.js';
+import { getActiveBranches } from '../controllers/branchController.js';
 
 // Multer config for CSV uploads - hardened with fileFilter and limits
 const upload = multer({
@@ -51,6 +52,7 @@ router.get('/outside-valley-cities', async (req, res) => {
     res.status(500).json({ success: false, message: err.message });
   }
 });
+router.get('/branches', getActiveBranches);
 
 router.get('/next-invoice-id', getNextInvoiceId);
 router.get('/dashboard', getVendorDashboard);

@@ -248,16 +248,16 @@ const MyDeliveries = () => {
 
   const handleBulkDelivery = async () => {
     if (!selectedDeliveries.length) return;
-    let count = 0;
     try {
-      await Promise.all(selectedDeliveries.map(async (id) => {
-        const pkg = deliveries.find(d => d._id === id);
-        if (pkg) {
-          await api.put('/rider/update-status', { packageId: id, action: 'deliver', cashCollected: pkg.amount, comment: 'Bulk delivered' });
-          count++;
-        }
-      }));
-      showToast(`${count} deliveries marked as Completed!`, 'success');
+      // One request for the whole selection (was one request per package,
+      // which could exhaust the rider rate limit on a large bulk action).
+      const res = await api.put('/rider/bulk-deliver', { packageIds: selectedDeliveries });
+      const { count = 0, failed = [] } = res.data?.data || {};
+      if (failed.length) {
+        showToast(`${count} delivered, ${failed.length} failed: ${failed[0].message}`, 'warning');
+      } else {
+        showToast(`${count} deliveries marked as Completed!`, 'success');
+      }
       setSelectedDeliveries([]);
       fetchAll(true);
     } catch (err) {

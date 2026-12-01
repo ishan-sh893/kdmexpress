@@ -51,8 +51,8 @@ const titleMap = {
 
 import { StatusBadge, ALLOWED_STATUSES } from '../../components/ui/StatusBadge';
 
-// Statuses shown under the "Dispatched" quick filter.
-const DISPATCHED_STATUSES = ['Dispatched', 'Out for Delivery', 'Out of Delivery'];
+// Statuses where the rider picked in the assign dropdown is sent with a bulk status change.
+const RIDER_ASSIGNABLE_STATUSES = ['Dispatched', 'Out for Delivery', 'Out of Delivery'];
 
 function Spinner() {
   return (
@@ -281,7 +281,7 @@ const DispatcherHome = () => {
         } else if (statusFilter === 'Warehouse' || statusFilter === 'In Warehouse') {
           if (p.status !== 'In Warehouse' && p.status !== 'Warehouse' && p.status !== 'Sorted') return false;
         } else if (statusFilter === 'Dispatched') {
-          if (!DISPATCHED_STATUSES.includes(p.status)) return false;
+          if (p.status !== 'Dispatched' && p.status !== 'Dispatch') return false;
         } else if (statusFilter === 'Out of Delivery' || statusFilter === 'Out for Delivery') {
           if (p.status !== 'Out for Delivery' && p.status !== 'Out of Delivery') return false;
         } else if (statusFilter === 'Arrive' || statusFilter === 'Arrived') {
@@ -380,9 +380,8 @@ const DispatcherHome = () => {
   const countVerificationPending = packages.filter(p => p.deliveryVerificationStatus === 'Pending').length;
   const countInWarehouse = packages.filter(p => p.status === 'In Warehouse' || p.status === 'Warehouse' || p.status === 'Sorted').length;
   const countOutForDelivery = packages.filter(p => p.status === 'Out for Delivery' || p.status === 'Out of Delivery').length;
-  // "Dispatched" quick filter: packages that have left the warehouse, whether stored as
-  // 'Dispatched' (bulk/quick status change) or 'Out for Delivery' (rider assignment).
-  const countDispatched = packages.filter(p => DISPATCHED_STATUSES.includes(p.status)).length;
+  const countDispatched = packages.filter(p => p.status === 'Dispatched' || p.status === 'Dispatch').length;
+  const countArrived = packages.filter(p => p.status === 'Arrived' || p.status === 'Arrive').length;
   const countDelivered = packages.filter(p => p.status === 'Delivered').length;
   const countPostponed = packages.filter(p => p.status === 'Postponed').length;
   const countPickups = packages.filter(p => ['Pending', 'Pick Up Requested', 'Picked Up'].includes(p.status)).length;
@@ -445,7 +444,8 @@ const DispatcherHome = () => {
           { label: 'Pickups', value: s.pickupsPending || 0, color: '#f59e0b', icon: '🚚', path: '/dispatcher/tasks' },
           { label: 'Arrived', value: s.inWarehouse || 0, color: '#8b5cf6', icon: '🏬', path: '/dispatcher/inbound-scan' },
           { label: 'Unassigned', value: s.unassigned || 0, color: '#64748b', icon: '📋', path: '/dispatcher/tasks' },
-          { label: 'Dispatched', value: s.outForDelivery || 0, color: '#06b6d4', icon: '🚀', path: '/dispatcher/tasks' },
+          { label: 'Dispatched', value: s.dispatched || 0, color: '#06b6d4', icon: '📦', path: '/dispatcher/tasks' },
+          { label: 'Out for Delivery', value: s.outForDelivery || 0, color: '#0284c7', icon: '🚀', path: '/dispatcher/tasks' },
           { label: 'Postponed', value: s.postponed || 0, color: '#ef4444', icon: '⚠️', path: '/dispatcher/tasks' },
           { label: 'Returns Pending', value: s.returnedPending || 0, color: '#6b7280', icon: '↩️', path: '/dispatcher/reverse-logistics' },
           { label: 'Active Riders', value: s.activeRiders || 0, color: '#10b981', icon: '🏍️', path: '/dispatcher/riders' },
@@ -602,8 +602,10 @@ const DispatcherHome = () => {
             {[
               { id: 'all', label: 'All', count: packages.length, color: '#3b82f6' },
               { id: 'verification_pending', label: '⏳ Verification Pending', count: countVerificationPending, color: '#d97706' },
-              { id: 'In Warehouse', label: 'Arrived', count: countInWarehouse, color: '#8b5cf6' },
-              { id: 'Dispatched', label: 'Dispatched', count: countDispatched, color: '#0284c7' },
+              { id: 'In Warehouse', label: 'Warehouse', count: countInWarehouse, color: '#8b5cf6' },
+              { id: 'Arrived', label: 'Arrived', count: countArrived, color: '#7c3aed' },
+              { id: 'Dispatched', label: 'Dispatched', count: countDispatched, color: '#0891b2' },
+              { id: 'Out for Delivery', label: 'Out for Delivery', count: countOutForDelivery, color: '#0284c7' },
               { id: 'Delivered', label: 'Delivered', count: countDelivered, color: '#10b981' },
               { id: 'Postponed', label: 'Postponed', count: countPostponed, color: '#ef4444' },
               { id: 'Pick Up Requested', label: 'Pickups', count: countPickups, color: '#f59e0b' },
@@ -1340,9 +1342,9 @@ const InboundScan = () => {
     if (!selected.length) return showToast('No packages selected', 'warning');
     setBulkStatusLoading(true);
     try {
-      // Dispatch statuses need a rider; send the rider picked in the assign dropdown, if any.
+      // Out for Delivery needs a rider (optional for Dispatched); send the one picked in the assign dropdown, if any.
       const payload = { packageIds: selected, status: targetStatus };
-      if (riderId && DISPATCHED_STATUSES.includes(targetStatus)) payload.riderId = riderId;
+      if (riderId && RIDER_ASSIGNABLE_STATUSES.includes(targetStatus)) payload.riderId = riderId;
       const res = await api.put('/dispatcher/bulk-status-update', payload);
       showToast(`✓ ${res.data?.data?.count || selected.length} package(s) updated to "${targetStatus}"!`, 'success');
       setSelected([]);
@@ -1588,9 +1590,9 @@ const Routing = () => {
     if (!selected.length) return showToast('No packages selected', 'warning');
     setBulkStatusLoading(true);
     try {
-      // Dispatch statuses need a rider; send the rider picked in the assign dropdown, if any.
+      // Out for Delivery needs a rider (optional for Dispatched); send the one picked in the assign dropdown, if any.
       const payload = { packageIds: selected, status: targetStatus };
-      if (riderId && DISPATCHED_STATUSES.includes(targetStatus)) payload.riderId = riderId;
+      if (riderId && RIDER_ASSIGNABLE_STATUSES.includes(targetStatus)) payload.riderId = riderId;
       const res = await api.put('/dispatcher/bulk-status-update', payload);
       showToast(`✓ ${res.data?.data?.count || selected.length} package(s) updated to "${targetStatus}"!`, 'success');
       setSelected([]);

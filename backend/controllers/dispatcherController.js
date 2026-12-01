@@ -7,9 +7,11 @@ import mongoose from 'mongoose';
 import { canTransition } from '../services/packageTransitions.js';
 import { nowStr, escapeRegex } from '../utils/helpers.js';
 
-// Statuses that mean a package has left the warehouse with a rider. Setting
-// them without a rider leaves the package "Unassigned" and invisible to riders.
-const RIDER_REQUIRED_STATUSES = ['Dispatched', 'Out for Delivery', 'Out of Delivery'];
+// Out for Delivery means the package is on a rider's route, so it needs a rider.
+// Dispatched and Arrived do not.
+const RIDER_REQUIRED_STATUSES = ['Out for Delivery', 'Out of Delivery'];
+// Statuses where a rider supplied with a bulk status change is assigned.
+const RIDER_ASSIGNABLE_STATUSES = ['Dispatched', ...RIDER_REQUIRED_STATUSES];
 
 // GET /api/dispatcher/pickups
 export const getPickupRequests = async (req, res) => {
@@ -331,7 +333,7 @@ export const bulkStatusUpdate = async (req, res) => {
 
     for (const pkg of packages) {
       pkg.status = status;
-      if (rider && RIDER_REQUIRED_STATUSES.includes(status)) {
+      if (rider && RIDER_ASSIGNABLE_STATUSES.includes(status)) {
         pkg.riderId = rider._id;
       }
       if (['In Warehouse', 'Warehouse', 'Arrived', 'Arrive'].includes(status)) {
@@ -359,7 +361,7 @@ export const bulkStatusUpdate = async (req, res) => {
       }
     }
 
-    if (rider && RIDER_REQUIRED_STATUSES.includes(status) && updatedTrackingCodes.length && req.io) {
+    if (rider && RIDER_ASSIGNABLE_STATUSES.includes(status) && updatedTrackingCodes.length && req.io) {
       req.io.to(`user_${rider._id}`).emit('notification', {
         title: 'Delivery Assigned',
         message: `You have been assigned ${updatedTrackingCodes.length} package(s) (${status}).`,
@@ -468,19 +470,20 @@ export const updateDispatcherPackageStatus = async (req, res) => {
 // GET /api/dispatcher/dashboard
 export const getDispatcherDashboard = async (req, res) => {
   try {
-    const [pickupsPending, inWarehouse, outForDelivery, returnedPending, activeRiders, unassigned, postponed] = await Promise.all([
+    const [pickupsPending, inWarehouse, outForDelivery, returnedPending, activeRiders, unassigned, postponed, dispatched] = await Promise.all([
       PickupRequest.countDocuments({ status: 'pending' }),
       Package.countDocuments({ status: 'In Warehouse' }),
-      Package.countDocuments({ status: { $in: RIDER_REQUIRED_STATUSES } }),
+      Package.countDocuments({ status: 'Out for Delivery' }),
       Package.countDocuments({ status: { $in: ['Returned', 'Returned to Vendor'] } }),
       User.countDocuments({ role: 'rider', status: 'Active' }),
       Package.countDocuments({ status: 'In Warehouse', riderId: null }),
       Package.countDocuments({ status: 'Postponed' }),
+      Package.countDocuments({ status: 'Dispatched' }),
     ]);
 
     res.json({
       success: true,
-      data: { pickupsPending, inWarehouse, outForDelivery, returnedPending, activeRiders, unassigned, postponed },
+      data: { pickupsPending, inWarehouse, outForDelivery, returnedPending, activeRiders, unassigned, postponed, dispatched },
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

@@ -55,8 +55,8 @@ const bulk = (body) => request(app)
   .set('Authorization', `Bearer ${dispatcherToken}`)
   .send(body);
 
-describe('bulk-status-update: dispatch statuses require a rider', () => {
-  it.each(['Dispatched', 'Out for Delivery'])('rejects %s for packages without a rider and changes nothing', async (status) => {
+describe('bulk-status-update: rider rules', () => {
+  it.each(['Out for Delivery'])('rejects %s for packages without a rider and changes nothing', async (status) => {
     const a = await createPkg('Warehouse');
     const b = await createPkg('Warehouse', riderId);
 
@@ -78,11 +78,27 @@ describe('bulk-status-update: dispatch statuses require a rider', () => {
     expect(String(after.riderId)).toBe(String(riderId));
   });
 
-  it('allows dispatching packages that already have a rider', async () => {
-    const a = await createPkg('Warehouse', riderId);
-    const res = await bulk({ packageIds: [String(a._id)], status: 'Dispatched' });
+  it.each(['Dispatched', 'Arrived'])('allows %s without a rider', async (status) => {
+    const a = await createPkg('Warehouse');
+    const res = await bulk({ packageIds: [String(a._id)], status });
     expect(res.statusCode).toBe(200);
-    expect((await Package.findById(a._id)).status).toBe('Dispatched');
+    const after = await Package.findById(a._id);
+    expect(after.status).toBe(status);
+    expect(after.riderId).toBeNull();
+  });
+
+  it('assigns the given rider for Out for Delivery', async () => {
+    const a = await createPkg('Warehouse');
+    const res = await bulk({ packageIds: [String(a._id)], status: 'Out for Delivery', riderId: String(riderId) });
+    expect(res.statusCode).toBe(200);
+    expect(String((await Package.findById(a._id)).riderId)).toBe(String(riderId));
+  });
+
+  it('allows Out for Delivery for packages that already have a rider', async () => {
+    const a = await createPkg('Warehouse', riderId);
+    const res = await bulk({ packageIds: [String(a._id)], status: 'Out for Delivery' });
+    expect(res.statusCode).toBe(200);
+    expect((await Package.findById(a._id)).status).toBe('Out for Delivery');
   });
 
   it('rejects an unknown rider', async () => {
@@ -105,11 +121,18 @@ describe('PUT /api/dispatcher/packages/:id/status', () => {
     .set('Authorization', `Bearer ${dispatcherToken}`)
     .send(body);
 
-  it('rejects Dispatched without a rider', async () => {
+  it('rejects Out for Delivery without a rider', async () => {
     const a = await createPkg('Warehouse');
-    const res = await setStatus(a._id, { status: 'Dispatched' });
+    const res = await setStatus(a._id, { status: 'Out for Delivery' });
     expect(res.statusCode).toBe(400);
     expect((await Package.findById(a._id)).status).toBe('Warehouse');
+  });
+
+  it('accepts Dispatched without a rider', async () => {
+    const a = await createPkg('Warehouse');
+    const res = await setStatus(a._id, { status: 'Dispatched' });
+    expect(res.statusCode).toBe(200);
+    expect((await Package.findById(a._id)).status).toBe('Dispatched');
   });
 
   it('accepts Dispatched with a rider', async () => {
@@ -121,12 +144,14 @@ describe('PUT /api/dispatcher/packages/:id/status', () => {
 });
 
 describe('GET /api/dispatcher/dashboard', () => {
-  it('counts Dispatched packages in the Dispatched (outForDelivery) card', async () => {
-    await createPkg('Dispatched', riderId);
+  it('counts Dispatched and Out for Delivery separately', async () => {
+    await createPkg('Dispatched');
+    await createPkg('Dispatched');
     await createPkg('Out for Delivery', riderId);
     await createPkg('Warehouse');
     const res = await request(app).get('/api/dispatcher/dashboard').set('Authorization', `Bearer ${dispatcherToken}`);
     expect(res.statusCode).toBe(200);
-    expect(res.body.data.outForDelivery).toBe(2);
+    expect(res.body.data.dispatched).toBe(2);
+    expect(res.body.data.outForDelivery).toBe(1);
   });
 });

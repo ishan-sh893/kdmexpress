@@ -45,11 +45,14 @@ function statusBadge(status) {
   return <StatusBadge status={status} />;
 }
 
+// Statuses the backend accepts for POST /vendor/pickup-request.
+const PICKUP_ELIGIBLE_STATUSES = ['Pending', 'Pick Up Requested'];
+
 const PackageRow = React.memo(({ pkg, isSelected, handleSelect, setViewPackageDetails, setCommentModal, setEditMode, setEditPackageId, setCreateForm, setDrawerOpen, handleSinglePickup }) => {
   return (
     <tr className="hover:bg-slate-50 transition-colors">
       <td className="px-6 py-4">
-        <input type="checkbox" className="rounded border-slate-300 text-brand-600 focus:ring-brand-500" checked={isSelected} onChange={()=>handleSelect(pkg._id)} disabled={pkg.status!=='Pending'}/>
+        <input type="checkbox" className="rounded border-slate-300 text-brand-600 focus:ring-brand-500" checked={isSelected} onChange={()=>handleSelect(pkg._id)} title="Select for bulk actions (print labels, request pickup)"/>
       </td>
       <td className="px-6 py-4">
         <TrackingLink code={pkg.trackingCode} className="text-base" />
@@ -546,14 +549,20 @@ const PackageList = () => {
     }
   };
 
-  const handleSelectAll = e => setSelected(e.target.checked ? packages.filter(p=>p.status==='Pending').map(p=>p._id) : []);
+  // Any package can be selected: Print Labels applies to all of them. Request
+  // Pickup only acts on the selected packages that are still eligible.
+  const handleSelectAll = e => setSelected(e.target.checked ? packages.map(p=>p._id) : []);
   const handleSelect = id => setSelected(s => s.includes(id) ? s.filter(x=>x!==id) : [...s,id]);
 
+  const pickupEligibleIds = packages
+    .filter(p => selected.includes(p._id) && PICKUP_ELIGIBLE_STATUSES.includes(p.status))
+    .map(p => p._id);
+
   const requestPickup = async () => {
-    if (!selected.length) return;
+    if (!pickupEligibleIds.length) return;
     try { 
-      const res = await api.post('/vendor/pickup-request', { packageIds: selected }); 
-      showToast(res.data?.message || `✓ Pickup requested for ${selected.length} package(s)!`, 'success'); 
+      const res = await api.post('/vendor/pickup-request', { packageIds: pickupEligibleIds }); 
+      showToast(res.data?.message || `✓ Pickup requested for ${pickupEligibleIds.length} package(s)!`, 'success'); 
       setSelected([]); 
       fetchPackages(true); 
     }
@@ -719,9 +728,16 @@ const PackageList = () => {
         <div className="flex flex-wrap gap-3">
           {selected.length > 0 && (
             <>
-              <button className="btn-secondary flex items-center gap-2" onClick={requestPickup}>
-                <MapPin className="w-4 h-4" /> Request Pickup ({selected.length})
-              </button>
+              {/* span carries the tooltip: disabled buttons don't fire hover events in all browsers */}
+              <span title={pickupEligibleIds.length === 0
+                ? 'Pickup can only be requested for Pending packages. The selected packages are already picked up, in the warehouse, or further along.'
+                : pickupEligibleIds.length < selected.length
+                  ? `Pickup will be requested for ${pickupEligibleIds.length} of ${selected.length} selected packages; the others are not Pending.`
+                  : undefined}>
+                <button className="btn-secondary flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed" onClick={requestPickup} disabled={pickupEligibleIds.length === 0}>
+                  <MapPin className="w-4 h-4" /> Request Pickup ({pickupEligibleIds.length})
+                </button>
+              </span>
               <button className="btn-secondary flex items-center gap-2" onClick={() => {
                 const selectedPkgs = packages.filter(p => selected.includes(p._id));
                 setPrintPackages(selectedPkgs);
@@ -764,7 +780,7 @@ const PackageList = () => {
             <thead className="bg-slate-50 text-slate-500 font-semibold uppercase text-xs">
               <tr>
                 <th className="px-6 py-3 w-12">
-                  <input type="checkbox" className="rounded border-slate-300 text-brand-600 focus:ring-brand-500" onChange={handleSelectAll} checked={selected.length>0 && selected.length===packages.filter(p=>p.status==='Pending').length}/>
+                  <input type="checkbox" className="rounded border-slate-300 text-brand-600 focus:ring-brand-500" onChange={handleSelectAll} checked={packages.length>0 && packages.every(p=>selected.includes(p._id))} title="Select all packages on this page"/>
                 </th>
                 <th className="px-6 py-3">Tracking / Invoice</th>
                 <th className="px-6 py-3">Customer</th>

@@ -7,6 +7,10 @@ import mongoose from 'mongoose';
 import { canTransition } from '../services/packageTransitions.js';
 import { nowStr, escapeRegex } from '../utils/helpers.js';
 
+// Statuses that mean a package has left the warehouse with a rider. Setting
+// them without a rider leaves the package "Unassigned" and invisible to riders.
+const RIDER_REQUIRED_STATUSES = ['Dispatched', 'Out for Delivery', 'Out of Delivery'];
+
 // GET /api/dispatcher/pickups
 export const getPickupRequests = async (req, res) => {
   try {
@@ -287,7 +291,7 @@ export const bulkVendorHandover = async (req, res) => {
 // PUT /api/dispatcher/bulk-status-update
 export const bulkStatusUpdate = async (req, res) => {
   try {
-    const { packageIds, status, reason } = req.body;
+    const { packageIds, status, reason, riderId } = req.body;
 
     if (!Array.isArray(packageIds) || packageIds.length === 0) {
       return res.status(400).json({ success: false, message: 'No packages selected.' });
@@ -299,15 +303,37 @@ export const bulkStatusUpdate = async (req, res) => {
       });
     }
 
+    let rider = null;
+    if (riderId) {
+      rider = await User.findOne({ _id: riderId, role: 'rider', status: 'Active' });
+      if (!rider) {
+        return res.status(404).json({ success: false, message: 'Active rider not found.' });
+      }
+    }
+
     const packages = await Package.find({ _id: { $in: packageIds } });
     if (!packages.length) {
       return res.status(404).json({ success: false, message: 'No matching packages found.' });
+    }
+
+    if (RIDER_REQUIRED_STATUSES.includes(status) && !rider) {
+      const missing = packages.filter((p) => !p.riderId).map((p) => p.trackingCode);
+      if (missing.length) {
+        return res.status(400).json({
+          success: false,
+          message: `Select a rider before setting "${status}". No rider assigned: ${missing.join(', ')}`,
+          data: { missingRider: missing },
+        });
+      }
     }
 
     const updatedTrackingCodes = [];
 
     for (const pkg of packages) {
       pkg.status = status;
+      if (rider && RIDER_REQUIRED_STATUSES.includes(status)) {
+        pkg.riderId = rider._id;
+      }
       if (['In Warehouse', 'Warehouse', 'Arrived', 'Arrive'].includes(status)) {
         pkg.riderId = null;
       }
@@ -331,6 +357,14 @@ export const bulkStatusUpdate = async (req, res) => {
           { status: 'completed', completedAt: new Date() }
         );
       }
+    }
+
+    if (rider && RIDER_REQUIRED_STATUSES.includes(status) && updatedTrackingCodes.length && req.io) {
+      req.io.to(`user_${rider._id}`).emit('notification', {
+        title: 'Delivery Assigned',
+        message: `You have been assigned ${updatedTrackingCodes.length} package(s) (${status}).`,
+        type: 'new_order'
+      });
     }
 
     res.json({
@@ -363,6 +397,13 @@ export const updateDispatcherPackageStatus = async (req, res) => {
       }
     } else if (['In Warehouse', 'Warehouse', 'Arrived', 'Arrive'].includes(status)) {
       pkg.riderId = null;
+    }
+
+    if (RIDER_REQUIRED_STATUSES.includes(status) && !pkg.riderId) {
+      return res.status(400).json({
+        success: false,
+        message: `Assign a rider before setting "${status}" on ${pkg.trackingCode}.`,
+      });
     }
 
     pkg.status = status;
@@ -430,7 +471,7 @@ export const getDispatcherDashboard = async (req, res) => {
     const [pickupsPending, inWarehouse, outForDelivery, returnedPending, activeRiders, unassigned, postponed] = await Promise.all([
       PickupRequest.countDocuments({ status: 'pending' }),
       Package.countDocuments({ status: 'In Warehouse' }),
-      Package.countDocuments({ status: 'Out for Delivery' }),
+      Package.countDocuments({ status: { $in: RIDER_REQUIRED_STATUSES } }),
       Package.countDocuments({ status: { $in: ['Returned', 'Returned to Vendor'] } }),
       User.countDocuments({ role: 'rider', status: 'Active' }),
       Package.countDocuments({ status: 'In Warehouse', riderId: null }),
